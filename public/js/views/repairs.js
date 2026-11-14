@@ -254,7 +254,7 @@ export async function openRepair(id) {
               <label class="field"><span>الفني</span><select class="input" name="technician_id"><option value="">—</option>
                 ${techs.map((t) => `<option value="${t.id}" ${t.id === r.technician_id ? 'selected' : ''}>${esc(t.full_name)}</option>`).join('')}</select></label>
               <label class="field"><span>الضمان (أيام)</span><input class="input num" type="number" min="0" name="warranty_days" value="${r.warranty_days || 0}"></label>
-              ${showCost ? `<label class="field"><span>تكاليف خارجية (قطع من برة / ورشة)</span><input class="input num" type="number" min="0" step="any" name="extra_cost" value="${r.extra_cost || 0}"></label>` : ''}
+              ${showCost ? `<label class="field"><span>تكاليف خارجية (قطع من برة / ورشة) — بتتخصم من الدرج</span><input class="input num" type="number" min="0" step="any" name="extra_cost" value="${r.extra_cost || 0}"></label>` : ''}
               <div class="full"><button class="btn btn-primary btn-sm" id="save-work">${icon('check')} حفظ</button></div>
             </div>` : `
             <div class="info-grid">

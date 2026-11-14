@@ -183,10 +183,11 @@ module.exports = function reportRoutes(api, db) {
     const PARTS = '(SELECT COALESCE(SUM(qty * unit_cost), 0) FROM repair_parts WHERE repair_id = r.id)';
     const rep = db.prepare(`SELECT COALESCE(SUM(r.price), 0) AS revenue, COALESCE(SUM(COALESCE(r.price, 0) - ${PARTS} - r.extra_cost), 0) AS p
       FROM repairs r WHERE r.status = 'delivered' AND bday(r.delivered_at) BETWEEN ? AND ?`).get(from, to);
+    // A repair's outside cost is already taken off the repair's profit: not counted again here
     const expenses = db.prepare(`SELECT category, SUM(amount) AS total, COUNT(*) AS count FROM expenses
-      WHERE bday(created_at) BETWEEN ? AND ? GROUP BY category ORDER BY total DESC`).all(from, to);
+      WHERE bday(created_at) BETWEEN ? AND ? AND repair_id IS NULL GROUP BY category ORDER BY total DESC`).all(from, to);
     const expByDay = Object.fromEntries(db.prepare(`SELECT bday(created_at) AS day, SUM(amount) AS t FROM expenses
-      WHERE bday(created_at) BETWEEN ? AND ? GROUP BY day`).all(from, to).map((r) => [r.day, r.t]));
+      WHERE bday(created_at) BETWEEN ? AND ? AND repair_id IS NULL GROUP BY day`).all(from, to).map((r) => [r.day, r.t]));
     const salesByDay = Object.fromEntries(db.prepare(`SELECT bday(s.created_at) AS day, SUM(${NET} - si.unit_cost * si.qty) AS p
       FROM sale_items si JOIN sales s ON s.id = si.sale_id WHERE bday(s.created_at) BETWEEN ? AND ? GROUP BY day`).all(from, to).map((r) => [r.day, r.p]));
     const repByDay = Object.fromEntries(db.prepare(`SELECT bday(r.delivered_at) AS day, SUM(COALESCE(r.price, 0) - ${PARTS} - r.extra_cost) AS p
@@ -345,7 +346,8 @@ module.exports = function reportRoutes(api, db) {
     }
     if (can(req.user, 'expenses.view')) {
       out.expenses_today = round2(db.prepare('SELECT COALESCE(SUM(amount), 0) AS s FROM expenses WHERE bday(created_at) = ?').get(today()).s);
-      if (out.today.profit !== undefined) out.today.net = round2(out.today.profit - out.expenses_today);
+      const repCost = db.prepare('SELECT COALESCE(SUM(amount), 0) AS s FROM expenses WHERE repair_id IS NOT NULL AND bday(created_at) = ?').get(today()).s;
+      if (out.today.profit !== undefined) out.today.net = round2(out.today.profit - (out.expenses_today - repCost));
     }
     if (can(req.user, 'drawer.view')) out.drawer = drawerNow(db).expected;
     // Last time the drawer was closed (shown on the home page for whoever closes it)

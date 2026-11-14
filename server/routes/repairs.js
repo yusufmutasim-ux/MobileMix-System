@@ -3,7 +3,7 @@ const { tx } = require('../db');
 const { requirePerm, can } = require('../auth');
 const { bad, notFound, num, str, round2, pad, audit, getSettings } = require('../util');
 const { requireOpenShift } = require('./shifts');
-const { rememberCustomer } = require('../money');
+const { rememberCustomer, adjustClosing } = require('../money');
 const fmtMoney = (v, cur) => `${Number(v).toLocaleString('en-US', { maximumFractionDigits: 2 })} ${cur || 'ج.م'}`;
 
 /*
@@ -17,6 +17,26 @@ const WORK_STATUSES = STATUSES.filter((s) => s !== 'delivered');
 const METHODS = ['cash', 'card', 'wallet', 'instapay'];
 
 module.exports = function repairRoutes(api, db) {
+  /**
+   * A repair's outside cost (parts bought outside / another workshop) is paid from the drawer: keep one
+   * drawer expense for it that follows the amount, so the drawer and the day's report take it off.
+   * (Profit already takes it off the repair, so reports leave it out of their expenses.)
+   */
+  function syncOutsideCost(repairId, userId) {
+    const r = db.prepare('SELECT id, ticket_no, device, extra_cost FROM repairs WHERE id = ?').get(repairId);
+    const e = db.prepare('SELECT * FROM expenses WHERE repair_id = ?').get(repairId);
+    const amount = round2(r.extra_cost || 0);
+    if (e && Math.abs(e.amount - amount) < 0.005) return;
+    if (e) {
+      adjustClosing(db, e.created_at, e.amount - amount, 'expenses'); // a closing it was counted in gets the difference
+      if (amount > 0) db.prepare('UPDATE expenses SET amount = ? WHERE id = ?').run(amount, e.id);
+      else db.prepare('DELETE FROM expenses WHERE id = ?').run(e.id);
+    } else if (amount > 0) {
+      db.prepare(`INSERT INTO expenses (category, amount, from_drawer, note, user_id, repair_id)
+                  VALUES ('صيانة — تكاليف خارجية', ?, 1, ?, ?, ?)`).run(amount, `${r.device || 'جهاز'} — تذكرة ${r.ticket_no || r.id}`, userId, r.id);
+    }
+  }
+
   const view = requirePerm('repairs.view');
 
   const LIST_SQL = `
@@ -172,6 +192,7 @@ module.exports = function repairRoutes(api, db) {
       }
       if (!sets.length) return;
       db.prepare(`UPDATE repairs SET ${sets.join(', ')}, updated_at = datetime('now','localtime') WHERE id = ?`).run(...vals, r.id);
+      if (b.extra_cost !== undefined) syncOutsideCost(r.id, req.user.id);
       const newPrice = db.prepare('SELECT price FROM repairs WHERE id = ?').get(r.id).price;
       if (newPrice !== r.price && newPrice != null) event(r.id, null, `السعر: ${round2(newPrice)}`, req.user.id);
     });

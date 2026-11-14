@@ -16,7 +16,7 @@ function daySummary(db, day = today()) {
   const rep = db.prepare(`SELECT COUNT(*) AS n, COALESCE(SUM(COALESCE(r.price, 0) - ${PARTS} - r.extra_cost), 0) AS p FROM repairs r
                           WHERE r.status = 'delivered' AND bday(r.delivered_at) = ?`).get(day);
   const received = db.prepare('SELECT COUNT(*) AS n FROM repairs WHERE bday(created_at) = ?').get(day).n;
-  const expenses = db.prepare('SELECT COALESCE(SUM(amount), 0) AS t FROM expenses WHERE bday(created_at) = ?').get(day).t;
+  const expenses = db.prepare('SELECT COALESCE(SUM(amount), 0) AS t FROM expenses WHERE bday(created_at) = ? AND repair_id IS NULL').get(day).t;
   const collected = db.prepare('SELECT COALESCE(SUM(amount), 0) AS t FROM sale_payments WHERE bday(created_at) = ?').get(day).t;
   const gross = profit - (rets.a - rets.c) + rep.p;
   return {

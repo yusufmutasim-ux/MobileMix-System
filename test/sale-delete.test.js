@@ -137,3 +137,20 @@ test('editing everything on an invoice: lines, discount, date — stock and the 
   const c1 = (await admin.get('/drawer')).data.closings[0];
   assert.equal(c1.expected, c0.expected - 250); // was cash in that closing, now card
 });
+
+test("a repair's outside cost comes off the drawer, once (not twice from the profit)", async () => {
+  const admin = client();
+  await admin.post('/auth/login', { username: 'admin', password: 'admin123' });
+  const r = (await admin.post('/repairs', { customer_name: 'سيد', customer_phone: '01022223333', device: 'Oppo', problem: 'شاشة' })).data;
+  const d0 = (await admin.get('/drawer')).data.expected;
+  assert.equal((await admin.put(`/repairs/${r.id}`, { price: 800, extra_cost: 485 })).status, 200);
+  assert.equal((await admin.get('/drawer')).data.expected, d0 - 485);
+  await admin.put(`/repairs/${r.id}`, { extra_cost: 300 });
+  assert.equal((await admin.get('/drawer')).data.expected, d0 - 300);
+  const { today } = require('../server/util');
+  const day = (await admin.get(`/reports/finance?from=${today()}&to=${today()}`)).data;
+  assert.ok(!day.expenses.some((e) => e.category === 'صيانة — تكاليف خارجية'));
+  assert.ok(day.simple_days.find((x) => x.day === today()).expenses >= 300);
+  await admin.put(`/repairs/${r.id}`, { extra_cost: 0 });
+  assert.equal((await admin.get('/drawer')).data.expected, d0);
+});

@@ -185,6 +185,17 @@ const FIXES = [
       }
     },
   },
+  {
+    // Repairs whose outside cost was entered today, before it came off the drawer: take it off now
+    id: '2026-11-repair-costs-today',
+    run(db, adminId) {
+      for (const r of db.prepare(`SELECT id, ticket_no, device, extra_cost FROM repairs WHERE extra_cost > 0 AND bday(updated_at) >= '2026-11-14'
+                                  AND id NOT IN (SELECT repair_id FROM expenses WHERE repair_id IS NOT NULL)`).all()) {
+        db.prepare(`INSERT INTO expenses (category, amount, from_drawer, note, user_id, repair_id)
+                    VALUES ('صيانة — تكاليف خارجية', ?, 1, ?, ?, ?)`).run(r.extra_cost, `${r.device || 'جهاز'} — تذكرة ${r.ticket_no || r.id}`, adminId, r.id);
+      }
+    },
+  },
 ];
 
 const round2 = (v) => Math.round(v * 100) / 100;

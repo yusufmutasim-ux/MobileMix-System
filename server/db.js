@@ -650,7 +650,7 @@ function addMissingColumns(db) {
       'edited_by INTEGER REFERENCES users(id)'],              // a manager added or corrected it by hand
     returns: ['cash_out REAL'],
     // Paid outside the drawer: from the month's cash, or from the card (Visa) money
-    expenses: ["paid_with TEXT NOT NULL DEFAULT 'cash'"],
+    expenses: ["paid_with TEXT NOT NULL DEFAULT 'cash'", 'repair_id INTEGER'],     // repair_id: a repair's outside cost paid from the drawer
     day_book: ['card REAL NOT NULL DEFAULT 0'],                       // cash handed back (old rows: the whole amount)
     // Sales made with no internet: the device's own id for the sale (so it's never saved twice) and when it really happened
     sales: ['client_ref TEXT', 'offline_at TEXT'],
