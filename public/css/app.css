@@ -2093,3 +2093,17 @@ body {
 #esug { position: absolute; inset-inline: 0; top: calc(100% + 4px); z-index: 20; }
 #esug button { display: flex; justify-content: space-between; width: 100%; gap: 8px; padding: 10px 12px; border: 0; background: none; font: inherit; color: inherit; text-align: start; cursor: pointer; border-radius: 10px; }
 #esug button:hover { background: var(--cloud); }
+
+/* Tabs: readable in dark mode, and they scroll sideways instead of squeezing when there are many */
+.seg { display: flex; flex-wrap: nowrap; overflow-x: auto; max-width: 100%; scrollbar-width: none; }
+.seg::-webkit-scrollbar { display: none; }
+.seg button { white-space: nowrap; flex-shrink: 0; }
+:root[data-theme="dark"] .seg { background: rgba(255, 255, 255, .06); border-color: rgba(255, 255, 255, .08); }
+:root[data-theme="dark"] .seg button { color: #c9c9c9; }
+:root[data-theme="dark"] .seg button:hover { color: #fff; background: rgba(255, 255, 255, .06); }
+:root[data-theme="dark"] .seg button.on { background: var(--neon); color: #141414; }
+:root[data-theme="dark"] .sr-tile:not(.main):not(.card):not(.net) { background: rgba(255, 255, 255, .06); color: #f2f2f2; }
+:root[data-theme="dark"] .sr-tile.net { background: rgba(255, 255, 255, .1); }
+:root[data-theme="dark"] .sr-tile.card { background: #000; }
+:root[data-theme="dark"] .ml.card { background: #000; }
+:root[data-theme="dark"] .non-cash { background: rgba(255, 255, 255, .05); }
