@@ -2086,3 +2086,10 @@ body {
 :root[data-theme="dark"] .ml.insta { background: rgba(255,255,255,.06); }
 .ml.total { background: rgba(255,255,255,.85); color: #141414; }
 :root[data-theme="dark"] .ml.total { background: rgba(255,255,255,.08); color: #fff; }
+.edit-lines td { vertical-align: middle; }
+.edit-lines .input { padding: 8px 10px; }
+.edit-total { padding: 10px 14px; border-radius: 16px; background: rgba(255,255,255,.6); }
+:root[data-theme="dark"] .edit-total { background: rgba(255,255,255,.05); }
+#esug { position: absolute; inset-inline: 0; top: calc(100% + 4px); z-index: 20; }
+#esug button { display: flex; justify-content: space-between; width: 100%; gap: 8px; padding: 10px 12px; border: 0; background: none; font: inherit; color: inherit; text-align: start; cursor: pointer; border-radius: 10px; }
+#esug button:hover { background: var(--cloud); }

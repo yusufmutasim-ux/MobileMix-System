@@ -23,58 +23,68 @@ module.exports = function salesRoutes(api, db) {
    * Save a sale: prices, stock, IMEIs, installments, the customer. Used by the till and by
    * website orders once they're confirmed. Returns the new sale's id.
    */
+  /**
+   * Check and price the lines of an invoice: products (stock, IMEI) or items sold by name.
+   * `free` = stock already set aside for these lines (when an invoice is being edited).
+   */
+  function buildLines(user, items, { offlineAt = null } = {}) {
+    const lines = [];
+    const usedSerials = new Set();
+    let listTotal = 0; // at the product's official price
+
+    for (const [i, raw] of items.entries()) {
+      const label = `الصنف رقم ${i + 1}`;
+      // Something not in the system yet: sold by name and price, added as a product later
+      if (raw.custom) {
+        const name = str(raw.name, `اسم ${label}`, { max: 120 });
+        const qty = num(raw.qty, `كمية ${name}`, { min: 1, int: true });
+        const unitPrice = num(raw.unit_price, `سعر ${name}`, { min: 0 });
+        const cost = can(user, 'products.view_cost') ? num(raw.cost, `سعر شراء ${name}`, { min: 0, optional: true }) || 0 : 0;
+        listTotal += unitPrice * qty;
+        lines.push({ p: null, name, qty, serial: null, unitPrice: round2(unitPrice), unitCost: cost, lineTotal: round2(unitPrice * qty) });
+        continue;
+      }
+      const p = db.prepare('SELECT * FROM products WHERE id = ? AND active = 1').get(num(raw.product_id, label, { int: true }));
+      if (!p) throw bad(`${label}: المنتج غير موجود`);
+      const unitPrice = raw.unit_price === undefined || raw.unit_price === null || raw.unit_price === ''
+        ? p.sell_price : num(raw.unit_price, `سعر ${p.name}`, { min: 0 });
+
+      let qty, serial = null, unitCost = p.cost_price;
+      if (p.has_serial) {
+        serial = str(raw.serial, `IMEI ${p.name}`, { max: 40 });
+        if (usedSerials.has(serial)) throw bad(`الـ IMEI ${serial} متكرر في الفاتورة`);
+        usedSerials.add(serial);
+        const s = db.prepare('SELECT * FROM serials WHERE serial = ? AND product_id = ?').get(serial, p.id);
+        if (!s) throw bad(`الـ IMEI ${serial} مش متسجل على ${p.name}`);
+        if (s.status !== 'in_stock') throw bad(`الجهاز ${serial} مش في المخزن`);
+        qty = 1;
+        if (s.cost_price != null) unitCost = s.cost_price;
+      } else {
+        qty = num(raw.qty, `كمية ${p.name}`, { min: 1, int: true });
+      }
+      listTotal += p.sell_price * qty;
+      lines.push({ p, qty, serial, unitPrice: round2(unitPrice), unitCost, lineTotal: round2(unitPrice * qty) });
+    }
+
+    // Same product may appear on several lines — check total stock per product
+    const need = new Map();
+    for (const l of lines) if (l.p) need.set(l.p.id, (need.get(l.p.id) || 0) + l.qty);
+    // A sale made with no internet already happened (the goods left the shop), so it isn't refused
+    // for stock: the count goes under zero and shows up for a stock check instead.
+    if (!offlineAt) {
+      for (const l of lines) {
+        if (l.p && need.get(l.p.id) > l.p.qty) throw bad(`الكمية المتاحة من "${l.p.name}" هي ${l.p.qty} بس`);
+      }
+    }
+
+    return { lines, listTotal };
+  }
+
   function insertSale(user, body, { paymentMethod = 'cash', clientRef = null, offlineAt = null, settings = getSettings(db), skipDiscountLimit = false } = {}) {
     if (!Array.isArray(body.items) || body.items.length === 0) throw bad('الفاتورة فاضية — ضيف منتجات');
     if (body.items.length > 200) throw bad('عدد الأصناف كبير جداً');
     return tx(db, () => {
-      const lines = [];
-      const usedSerials = new Set();
-      let listTotal = 0; // at the product's official price
-
-      for (const [i, raw] of body.items.entries()) {
-        const label = `الصنف رقم ${i + 1}`;
-        // Something not in the system yet: sold by name and price, added as a product later
-        if (raw.custom) {
-          const name = str(raw.name, `اسم ${label}`, { max: 120 });
-          const qty = num(raw.qty, `كمية ${name}`, { min: 1, int: true });
-          const unitPrice = num(raw.unit_price, `سعر ${name}`, { min: 0 });
-          const cost = can(user, 'products.view_cost') ? num(raw.cost, `سعر شراء ${name}`, { min: 0, optional: true }) || 0 : 0;
-          listTotal += unitPrice * qty;
-          lines.push({ p: null, name, qty, serial: null, unitPrice: round2(unitPrice), unitCost: cost, lineTotal: round2(unitPrice * qty) });
-          continue;
-        }
-        const p = db.prepare('SELECT * FROM products WHERE id = ? AND active = 1').get(num(raw.product_id, label, { int: true }));
-        if (!p) throw bad(`${label}: المنتج غير موجود`);
-        const unitPrice = raw.unit_price === undefined || raw.unit_price === null || raw.unit_price === ''
-          ? p.sell_price : num(raw.unit_price, `سعر ${p.name}`, { min: 0 });
-
-        let qty, serial = null, unitCost = p.cost_price;
-        if (p.has_serial) {
-          serial = str(raw.serial, `IMEI ${p.name}`, { max: 40 });
-          if (usedSerials.has(serial)) throw bad(`الـ IMEI ${serial} متكرر في الفاتورة`);
-          usedSerials.add(serial);
-          const s = db.prepare('SELECT * FROM serials WHERE serial = ? AND product_id = ?').get(serial, p.id);
-          if (!s) throw bad(`الـ IMEI ${serial} مش متسجل على ${p.name}`);
-          if (s.status !== 'in_stock') throw bad(`الجهاز ${serial} مش في المخزن`);
-          qty = 1;
-          if (s.cost_price != null) unitCost = s.cost_price;
-        } else {
-          qty = num(raw.qty, `كمية ${p.name}`, { min: 1, int: true });
-        }
-        listTotal += p.sell_price * qty;
-        lines.push({ p, qty, serial, unitPrice: round2(unitPrice), unitCost, lineTotal: round2(unitPrice * qty) });
-      }
-
-      // Same product may appear on several lines — check total stock per product
-      const need = new Map();
-      for (const l of lines) if (l.p) need.set(l.p.id, (need.get(l.p.id) || 0) + l.qty);
-      // A sale made with no internet already happened (the goods left the shop), so it isn't refused
-      // for stock: the count goes under zero and shows up for a stock check instead.
-      if (!offlineAt) {
-        for (const l of lines) {
-          if (l.p && need.get(l.p.id) > l.p.qty) throw bad(`الكمية المتاحة من "${l.p.name}" هي ${l.p.qty} بس`);
-        }
-      }
+      const { lines, listTotal } = buildLines(user, body.items, { offlineAt });
 
       const subtotal = round2(lines.reduce((s, l) => s + l.lineTotal, 0));
       const discount = round2(num(body.discount, 'الخصم', { optional: true, min: 0 }) || 0);
@@ -274,40 +284,97 @@ module.exports = function salesRoutes(api, db) {
 
   // ---------- correcting an invoice ----------
   /**
-   * Fix how it was paid (cash / card / InstaPay / wallet) and the customer and notes. Moving money between
-   * cash and not-cash also fixes the drawer: a closing it fell in is recounted, the open drawer follows by itself.
+   * Change anything on an invoice: its lines (add, remove, quantity, price), discount, what was paid, how it
+   * was paid, its date, the customer and notes. Stock moves back and out again, and the cash is moved
+   * between drawer closings: a closing the old or new date fell in is recounted, the open drawer follows itself.
    */
   api.put('/sales/:id', requirePerm('sales.return'), (req, res) => {
     const b = req.body || {};
-    const out = tx(db, () => {
+    const id = tx(db, () => {
       const sale = db.prepare('SELECT * FROM sales WHERE id = ?').get(req.params.id);
       if (!sale) throw notFound('الفاتورة غير موجودة');
+      const hasReturns = !!db.prepare('SELECT 1 FROM returns WHERE sale_id = ?').get(sale.id);
+      const changesLines = b.items !== undefined || b.discount !== undefined || b.paid !== undefined;
+      if (changesLines && hasReturns) throw bad('الفاتورة دي فيها مرتجع — المنتجات والمبالغ مش بتتعدل. امسح الفاتورة واعملها من جديد');
+      if (changesLines && sale.payment_method === 'installment') throw bad('فاتورة التقسيط مش بتتعدل أصنافها — امسحها واعملها من جديد');
+
       let method = sale.payment_method;
       if (b.payment_method !== undefined && b.payment_method !== sale.payment_method) {
         method = String(b.payment_method);
         if (!['cash', 'card', 'wallet', 'instapay'].includes(method)) throw bad('طريقة الدفع غير صحيحة');
         if (sale.payment_method === 'installment') throw bad('فاتورة التقسيط مينفعش تتغير طريقة دفعها');
-        const wasCash = CASH_SALE_METHODS.includes(sale.payment_method), isCash = CASH_SALE_METHODS.includes(method);
-        if (wasCash !== isCash) {
-          const amount = Math.min(sale.paid, sale.total);
-          adjustClosing(db, sale.created_at, isCash ? amount : -amount, 'sales');
-          // Cash handed back on its returns only counts for a cash sale
-          for (const r of db.prepare('SELECT * FROM returns WHERE sale_id = ?').all(sale.id)) {
-            const back = r.cash_out ?? r.amount;
-            adjustClosing(db, r.created_at, isCash ? -back : back, 'refunds');
-          }
+      }
+      let at = sale.created_at;
+      if (b.created_at) {
+        const t = String(b.created_at).replace('T', ' ');
+        if (!/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}(:\d{2})?$/.test(t)) throw bad('التاريخ غير صحيح');
+        at = t.length === 16 ? `${t}:00` : t;
+        if (at > db.prepare("SELECT datetime('now','localtime') AS t").get().t) throw bad('التاريخ لسه ماجاش');
+      }
+      const cashOf = (m, paid, total) => (CASH_SALE_METHODS.includes(m) ? Math.min(paid, total) : 0);
+      const oldCash = cashOf(sale.payment_method, sale.paid, sale.total);
+
+      let { subtotal, discount, total, paid } = sale;
+      if (changesLines) {
+        const note = `تعديل فاتورة ${sale.invoice_no}`;
+        // Put the old lines back into stock, so the new ones are checked against what's really there
+        for (const it of db.prepare('SELECT * FROM sale_items WHERE sale_id = ?').all(sale.id)) {
+          if (!it.product_id) continue;
+          const p = db.prepare('SELECT qty FROM products WHERE id = ?').get(it.product_id);
+          if (!p) continue;
+          db.prepare("UPDATE products SET qty = ?, updated_at = datetime('now','localtime') WHERE id = ?").run(p.qty + it.qty, it.product_id);
+          if (it.serial) db.prepare("UPDATE serials SET status = 'in_stock', sale_id = NULL WHERE serial = ?").run(it.serial);
+          movement.run(it.product_id, 'adjust', it.qty, p.qty + it.qty, sale.id, note, req.user.id);
+        }
+        const items = b.items !== undefined ? b.items
+          : db.prepare('SELECT product_id, name, serial, qty, unit_price, unit_cost FROM sale_items WHERE sale_id = ?').all(sale.id)
+            .map((it) => (it.product_id ? { product_id: it.product_id, qty: it.qty, unit_price: it.unit_price, serial: it.serial }
+              : { custom: true, name: it.name, qty: it.qty, unit_price: it.unit_price, cost: it.unit_cost }));
+        if (!Array.isArray(items) || !items.length) throw bad('الفاتورة لازم يبقى فيها صنف واحد على الأقل — لو عايز تشيلها كلها امسحها');
+        const { lines } = buildLines(req.user, items);
+        db.prepare('DELETE FROM sale_items WHERE sale_id = ?').run(sale.id);
+        subtotal = round2(lines.reduce((a, l) => a + l.lineTotal, 0));
+        discount = b.discount !== undefined ? round2(num(b.discount, 'الخصم', { min: 0 }) || 0) : Math.min(sale.discount, subtotal);
+        if (discount > subtotal) throw bad('الخصم أكبر من إجمالي الفاتورة');
+        total = round2(subtotal - discount);
+        // Paid in full before: still paid in full; otherwise what was paid stays unless changed
+        paid = b.paid !== undefined && b.paid !== null && b.paid !== '' ? round2(num(b.paid, 'المدفوع', { min: 0 }))
+          : sale.paid >= sale.total - 0.004 ? total : sale.paid;
+        const addItem = db.prepare(`INSERT INTO sale_items (sale_id, product_id, name, serial, qty, unit_price, unit_cost, line_total, warranty_days)
+                                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`);
+        for (const l of lines) {
+          if (!l.p) { addItem.run(sale.id, null, l.name, null, l.qty, l.unitPrice, l.unitCost, l.lineTotal, 0); continue; }
+          addItem.run(sale.id, l.p.id, l.p.name, l.serial, l.qty, l.unitPrice, l.unitCost, l.lineTotal, l.p.warranty_days || 0);
+          const { qty: current } = db.prepare('SELECT qty FROM products WHERE id = ?').get(l.p.id);
+          db.prepare("UPDATE products SET qty = ?, updated_at = datetime('now','localtime') WHERE id = ?").run(current - l.qty, l.p.id);
+          if (l.serial) db.prepare("UPDATE serials SET status = 'sold', sale_id = ? WHERE serial = ?").run(sale.id, l.serial);
+          movement.run(l.p.id, 'sale', -l.qty, current - l.qty, sale.id, note, req.user.id);
         }
       }
       const name = b.customer_name !== undefined ? str(b.customer_name, 'اسم العميل', { optional: true, max: 80 }) : sale.customer_name;
       const phone = b.customer_phone !== undefined ? str(b.customer_phone, 'التليفون', { optional: true, max: 30 }) : sale.customer_phone;
       const notes = b.notes !== undefined ? str(b.notes, 'الملاحظات', { optional: true, max: 300 }) : sale.notes;
-      db.prepare('UPDATE sales SET payment_method = ?, customer_name = ?, customer_phone = ?, notes = ? WHERE id = ?')
-        .run(method, name, phone, notes, sale.id);
+      const later = db.prepare('SELECT COALESCE(SUM(amount), 0) AS t FROM sale_payments WHERE sale_id = ?').get(sale.id).t;
+      if (total - Math.min(paid, total) - later > 0.004 && (!name || String(phone || '').replace(/\D/g, '').length < 8)) {
+        throw bad('في فلوس متبقية على العميل — لازم تكتب اسمه وتليفونه');
+      }
+      db.prepare(`UPDATE sales SET subtotal = ?, discount = ?, total = ?, paid = ?, payment_method = ?, customer_name = ?, customer_phone = ?,
+                  notes = ?, created_at = ? WHERE id = ?`).run(subtotal, discount, total, paid, method, name, phone, notes, at, sale.id);
+      // The cash moves with the invoice: out of where it was counted, into where it now belongs
+      const newCash = cashOf(method, paid, total);
+      adjustClosing(db, sale.created_at, -oldCash, 'sales');
+      adjustClosing(db, at, newCash, 'sales');
+      if (hasReturns && CASH_SALE_METHODS.includes(sale.payment_method) !== CASH_SALE_METHODS.includes(method)) {
+        for (const r of db.prepare('SELECT * FROM returns WHERE sale_id = ?').all(sale.id)) {
+          const back = r.cash_out ?? r.amount;
+          adjustClosing(db, r.created_at, CASH_SALE_METHODS.includes(method) ? -back : back, 'refunds');
+        }
+      }
       if (phone && phone !== sale.customer_phone) rememberCustomer(db, name, phone);
-      audit(db, req.user.id, 'sale.edit', { id: sale.id, invoice: sale.invoice_no, method: [sale.payment_method, method] });
+      audit(db, req.user.id, 'sale.edit', { id: sale.id, invoice: sale.invoice_no, total: [sale.total, total], method: [sale.payment_method, method], at: [sale.created_at, at] });
       return sale.id;
     });
-    res.json(loadSale(out, req.user));
+    res.json(loadSale(id, req.user));
   });
 
   // ---------- deleting an invoice (owner only) ----------

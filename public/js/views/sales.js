@@ -187,40 +187,110 @@ export async function openSale(id, onChange) {
   });
 }
 
-/** Fix how an invoice was paid, and its customer / notes. */
+/**
+ * Edit anything on an invoice: its lines (add / remove / quantity / price), discount, what was paid,
+ * how it was paid, its date, the customer and notes. Stock and the drawer follow on the server.
+ */
 function editSaleModal(sale) {
   const inst = sale.payment_method === 'installment';
+  const locked = sale.returns.length > 0 || inst; // lines and amounts can't change then
   let method = sale.payment_method;
+  let lines = sale.items.map((i) => ({ product_id: i.product_id, name: i.name, serial: i.serial, qty: i.qty, unit_price: i.unit_price, cost: i.unit_cost, custom: !i.product_id }));
+  const wasPaidAll = sale.paid >= sale.total - 0.004;
   return modal({
     title: `تعديل فاتورة <span class="num">${esc(sale.invoice_no)}</span>`,
+    wide: true,
     body: `<div class="form-grid">
-      <div class="field full"><span>اتدفعت إزاي؟</span>
-        ${inst ? '<p class="muted small" style="margin:4px 0 0">فاتورة تقسيط — طريقة الدفع مش بتتغير.</p>'
-          : `<div class="pay-methods" id="pm">${Object.entries(COLLECT_METHODS).map(([k, v]) => `<button type="button" data-p="${k}" class="${k === method ? 'on' : ''}">${v}</button>`).join('')}</div>`}
+      ${locked ? `<p class="note-warn full" style="margin:0">${inst ? 'فاتورة تقسيط' : 'الفاتورة دي فيها مرتجع'} — تقدر تعدّل التاريخ والعميل والملاحظات${inst ? '' : ' وطريقة الدفع'} بس.</p>` : `
+      <div class="full">
+        <div class="search" style="position:relative">${icon('search')}<input class="input" id="eq" placeholder="ضيف منتج للفاتورة — اكتب اسمه أو الباركود…" autocomplete="off">
+          <div class="suggest hidden" id="esug"></div></div>
+        <div class="table-wrap" style="margin-top:10px"><table class="table edit-lines"><thead><tr><th>الصنف</th><th style="width:90px">الكمية</th><th style="width:120px">السعر</th><th class="end">الإجمالي</th><th></th></tr></thead><tbody id="elines"></tbody></table></div>
       </div>
+      <label class="field"><span>خصم (مبلغ)</span><input class="input num" type="number" min="0" step="any" id="edisc" value="${sale.discount || 0}"></label>
+      <label class="field"><span>المدفوع</span><input class="input num" type="number" min="0" step="any" id="epaid" value="${wasPaidAll ? '' : sale.paid}" placeholder="= الإجمالي"></label>
+      <div class="full edit-total" id="etotal"></div>`}
+      ${inst ? '' : `<div class="field full"><span>اتدفعت إزاي؟</span>
+        <div class="pay-methods" id="pm">${Object.entries(COLLECT_METHODS).map(([k, v]) => `<button type="button" data-p="${k}" class="${k === method ? 'on' : ''}">${v}</button>`).join('')}</div></div>`}
+      <label class="field"><span>التاريخ والوقت</span><input class="input num" type="datetime-local" id="edate" value="${esc(sale.created_at.slice(0, 16).replace(' ', 'T'))}"></label>
       <label class="field"><span>اسم العميل</span><input class="input" id="cname" value="${esc(sale.customer_name || '')}"></label>
       <label class="field"><span>التليفون</span><input class="input ltr" id="cphone" inputmode="tel" value="${esc(sale.customer_phone || '')}"></label>
-      <label class="field full"><span>ملاحظات</span><input class="input" id="notes" value="${esc(sale.notes || '')}"></label>
-      <p class="muted small full" style="margin:0" id="pm-hint"></p>
+      <label class="field"><span>ملاحظات</span><input class="input" id="notes" value="${esc(sale.notes || '')}"></label>
+      <p class="muted small full" style="margin:0">المخزن والدرج بيتعدلوا لوحدهم. لو التاريخ في يوم اتقفل درجه، التقفيلة بتاعته بتتعدل.</p>
     </div>`,
-    foot: `<button class="btn btn-outline" data-close>إلغاء</button><button class="btn btn-primary" data-ok>${icon('check')} حفظ</button>`,
+    foot: `<button class="btn btn-outline" data-close>إلغاء</button><button class="btn btn-primary" data-ok>${icon('check')} حفظ التعديل</button>`,
     onMount: (m, close) => {
-      const hint = () => {
-        const cash = (x) => x === 'cash';
-        m.querySelector('#pm-hint').textContent = cash(method) !== cash(sale.payment_method)
-          ? (cash(method) ? `هيتضاف ${n(Math.min(sale.paid, sale.total))} على الدرج (أو على التقفيلة اللي الفاتورة فيها).` : `هيتشال ${n(Math.min(sale.paid, sale.total))} من الدرج (أو من التقفيلة اللي الفاتورة فيها).`)
-          : '';
+      const $ = (q) => m.querySelector(q);
+      const draw = () => {
+        if (locked) return;
+        $('#elines').innerHTML = lines.map((l, i) => `<tr data-i="${i}">
+          <td>${esc(l.name)}${l.serial ? `<div class="muted small num">IMEI: ${esc(l.serial)}</div>` : ''}${l.custom ? '<div class="muted small">مش متسجل</div>' : ''}</td>
+          <td>${l.serial ? '<span class="num">1</span>' : `<input class="input num" type="number" min="1" data-f="qty" value="${l.qty}">`}</td>
+          <td><input class="input num" type="number" min="0" step="any" data-f="unit_price" value="${l.unit_price}"></td>
+          <td class="end num">${n(l.qty * l.unit_price)}</td>
+          <td class="end"><button type="button" class="btn btn-ghost btn-sm" data-del title="شيل" style="color:var(--danger)">${icon('trash')}</button></td></tr>`).join('')
+          || '<tr><td colspan="5" class="muted">الفاتورة فاضية — ضيف منتج</td></tr>';
+        const sub = lines.reduce((a, l) => a + l.qty * l.unit_price, 0);
+        const total = Math.max(0, sub - (Number($('#edisc').value) || 0));
+        $('#etotal').innerHTML = `<div class="line-row"><span>المجموع</span><b class="num">${n(sub)}</b></div>
+          <div class="line-row total"><span>الإجمالي بعد التعديل</span><b>${money(total)}</b></div>
+          ${Math.abs(total - sale.total) > 0.004 ? `<div class="muted small">كان ${n(sale.total)} — الفرق ${total > sale.total ? '+' : ''}${n(total - sale.total)}</div>` : ''}`;
       };
+      draw();
+      if (!locked) {
+        $('#elines').addEventListener('input', (e) => {
+          const tr = e.target.closest('tr[data-i]'); const f = e.target.dataset.f;
+          if (!tr || !f) return;
+          lines[Number(tr.dataset.i)][f] = Number(e.target.value) || 0;
+          const l = lines[Number(tr.dataset.i)];
+          tr.querySelector('td:nth-child(4)').textContent = n(l.qty * l.unit_price);
+          const sub = lines.reduce((a, x) => a + x.qty * x.unit_price, 0);
+          const total = Math.max(0, sub - (Number($('#edisc').value) || 0));
+          $('#etotal').querySelector('.total b').innerHTML = money(total);
+        });
+        $('#elines').addEventListener('click', (e) => {
+          const b = e.target.closest('[data-del]');
+          if (!b) return;
+          lines.splice(Number(b.closest('tr').dataset.i), 1);
+          draw();
+        });
+        $('#edisc').addEventListener('input', draw);
+        const sug = $('#esug');
+        const search = debounce(async () => {
+          const q = $('#eq').value.trim();
+          if (!q) { sug.classList.add('hidden'); return; }
+          const list = await api.get('/products?' + new URLSearchParams({ q, limit: '8' })).catch(() => []);
+          sug.innerHTML = list.length ? list.map((p) => `<button type="button" data-id="${p.id}"><span>${esc(p.name)}</span><span class="muted small">${n(p.sell_price)} • ${p.qty} متاح</span></button>`).join('') : '<div class="muted small" style="padding:8px">مفيش منتج بالاسم ده</div>';
+          sug.classList.remove('hidden');
+          sug.querySelectorAll('[data-id]').forEach((x) => x.addEventListener('click', () => {
+            const p = list.find((y) => y.id === Number(x.dataset.id));
+            if (p.has_serial) { toast('الموبايلات بالـ IMEI بتتضاف من شاشة البيع', 'err'); return; }
+            const same = lines.find((l) => l.product_id === p.id && !l.serial);
+            if (same) same.qty += 1; else lines.push({ product_id: p.id, name: p.name, qty: 1, unit_price: p.sell_price });
+            $('#eq').value = ''; sug.classList.add('hidden'); draw();
+          }));
+        }, 250);
+        $('#eq').addEventListener('input', search);
+      }
       m.querySelector('#pm')?.addEventListener('click', (e) => {
         const b = e.target.closest('[data-p]');
         if (!b) return;
         method = b.dataset.p;
         m.querySelectorAll('#pm [data-p]').forEach((x) => x.classList.toggle('on', x === b));
-        hint();
       });
       m.querySelector('[data-ok]').addEventListener('click', (e) => busy(e.currentTarget, async () => {
-        await api.put(`/sales/${sale.id}`, { ...(inst ? {} : { payment_method: method }), customer_name: m.querySelector('#cname').value,
-          customer_phone: m.querySelector('#cphone').value, notes: m.querySelector('#notes').value });
+        const body = { customer_name: $('#cname').value, customer_phone: $('#cphone').value, notes: $('#notes').value };
+        if (!inst) body.payment_method = method;
+        const d = $('#edate').value;
+        if (d && d !== sale.created_at.slice(0, 16).replace(' ', 'T')) body.created_at = d;
+        if (!locked) {
+          if (!lines.length) throw new Error('الفاتورة فاضية — لو عايز تشيلها كلها استخدم "امسح الفاتورة"');
+          body.items = lines.map((l) => (l.custom ? { custom: true, name: l.name, qty: l.qty, unit_price: l.unit_price, cost: l.cost }
+            : { product_id: l.product_id, qty: l.serial ? 1 : l.qty, unit_price: l.unit_price, serial: l.serial || undefined }));
+          body.discount = Number($('#edisc').value) || 0;
+          if ($('#epaid').value !== '') body.paid = Number($('#epaid').value);
+        }
+        await api.put(`/sales/${sale.id}`, body);
         close(true);
       }));
     },

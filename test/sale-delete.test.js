@@ -100,3 +100,40 @@ test('repair money counts with sales on the home page and in the report', async 
   assert.equal(day.repairs_total, 200);
   assert.ok(day.sales >= 200);
 });
+
+test('editing everything on an invoice: lines, discount, date — stock and the drawer follow', async () => {
+  const admin = client();
+  await admin.post('/auth/login', { username: 'admin', password: 'admin123' });
+  const a = (await admin.post('/products', { name: 'Edit A', sell_price: 100, initial_qty: 10 })).data;
+  const b = (await admin.post('/products', { name: 'Edit B', sell_price: 50, initial_qty: 10 })).data;
+  const s = (await admin.post('/sales', { items: [{ product_id: a.id, qty: 2 }], payment_method: 'cash' })).data;
+  const qty = async (id) => (await admin.get(`/products/${id}`)).data.qty;
+  assert.equal(await qty(a.id), 8);
+  const open0 = (await admin.get('/drawer')).data.expected;
+  // 1 of A at 120, 3 of B, a 20 discount
+  let r = await admin.put(`/sales/${s.id}`, { items: [{ product_id: a.id, qty: 1, unit_price: 120 }, { product_id: b.id, qty: 3 }], discount: 20 });
+  assert.equal(r.status, 200);
+  assert.equal(r.data.total, 120 + 150 - 20);
+  assert.equal(r.data.invoice_no, s.invoice_no);
+  assert.equal(r.data.items.length, 2);
+  assert.equal(await qty(a.id), 9);
+  assert.equal(await qty(b.id), 7);
+  assert.equal((await admin.get('/drawer')).data.expected, open0 - 200 + 250);
+  // More than in stock: refused, nothing changed
+  assert.equal((await admin.put(`/sales/${s.id}`, { items: [{ product_id: b.id, qty: 99 }] })).status, 400);
+  assert.equal(await qty(b.id), 7);
+  // Move it back into a closed day: that closing gets its 250, the open drawer loses it
+  await tick(); await tick(); await tick();
+  await admin.post('/drawer/close', { counted: 0 });
+  await tick();
+  const c0 = (await admin.get('/drawer')).data.closings[0];
+  const before = c0.opened_at || '2026-01-01 00:00:00';
+  const when = new Date(Date.parse(c0.closed_at.replace(' ', 'T')) - 2000);
+  const p = (x) => String(x).padStart(2, '0');
+  const stamp = `${when.getFullYear()}-${p(when.getMonth() + 1)}-${p(when.getDate())} ${p(when.getHours())}:${p(when.getMinutes())}:${p(when.getSeconds())}`;
+  assert.ok(stamp > before);
+  r = await admin.put(`/sales/${s.id}`, { created_at: stamp, payment_method: 'card' });
+  assert.equal(r.status, 200);
+  const c1 = (await admin.get('/drawer')).data.closings[0];
+  assert.equal(c1.expected, c0.expected - 250); // was cash in that closing, now card
+});
