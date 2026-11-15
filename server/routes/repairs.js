@@ -271,6 +271,23 @@ module.exports = function repairRoutes(api, db) {
     res.json(load(req.params.id, req.user));
   });
 
+  /** Fix how a repair payment was paid (cash / Visa / wallet); the drawer and a closing it fell in follow. */
+  api.put('/repairs/:id/payments/:pid', requirePerm('sales.return'), (req, res) => {
+    const method = String(req.body?.method || '');
+    if (!['cash', 'card', 'wallet'].includes(method)) throw bad('طريقة الدفع غير صحيحة');
+    tx(db, () => {
+      const p = db.prepare('SELECT * FROM repair_payments WHERE id = ? AND repair_id = ?').get(Number(req.params.pid), Number(req.params.id));
+      if (!p) throw notFound('الدفعة دي مش موجودة');
+      if (p.method === method) return;
+      const wasCash = p.method === 'cash', isCash = method === 'cash';
+      if (wasCash !== isCash) adjustClosing(db, p.created_at, isCash ? p.amount : -p.amount, 'repairs');
+      db.prepare('UPDATE repair_payments SET method = ? WHERE id = ?').run(method, p.id);
+      event(p.repair_id, null, `طريقة الدفع اتعدلت: ${round2(p.amount)} — ${method === 'card' ? 'فيزا' : method === 'wallet' ? 'محفظة' : 'كاش'}`, req.user.id);
+      audit(db, req.user.id, 'repair.payment.method', { id: p.id, from: p.method, to: method });
+    });
+    res.json(load(req.params.id, req.user));
+  });
+
   /** Hand the device back to the customer, collecting what's left. */
   api.post('/repairs/:id/deliver', requirePerm('repairs.cash'), (req, res) => {
     const b = req.body || {};

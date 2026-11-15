@@ -284,7 +284,7 @@ export async function openRepair(id) {
           ${showCost && r.price != null ? `<p class="small muted" style="margin:8px 0 0">تكلفة القطع ${n(r.parts_cost)} + تكاليف خارجية ${n(r.extra_cost)} — <b style="color:var(--ink)">الربح ${n(r.profit)}</b></p>` : ''}
           ${r.payments.length ? `<table class="table" style="margin-top:8px"><tbody>${r.payments.map((p) => `<tr>
             <td class="small">${fmtDate(p.created_at)}</td><td>${p.kind === 'deposit' ? 'عربون' : p.kind === 'refund' ? 'رد للعميل' : 'دفعة'}</td>
-            <td class="small">${PAY_NAMES[p.method] || p.method}</td><td class="small">${esc(p.user_name || '')}</td><td class="end">${money(p.amount)}</td></tr>`).join('')}</tbody></table>` : ''}
+            <td class="small">${can('sales.return') ? `<select class="input pay-fix" data-pid="${p.id}" title="غيّر طريقة الدفع">${Object.entries(METHODS).map(([k, v]) => `<option value="${k}" ${k === p.method ? 'selected' : ''}>${v}</option>`).join('')}</select>` : (PAY_NAMES[p.method] || p.method)}</td><td class="small">${esc(p.user_name || '')}</td><td class="end">${money(p.amount)}</td></tr>`).join('')}</tbody></table>` : ''}
           ${can('repairs.cash') && (open || r.balance > 0.004) ? `
             <div style="display:flex;gap:8px;margin-top:10px;flex-wrap:wrap">
               <input class="input num" id="pay-amount" type="number" min="0" step="any" placeholder="المبلغ" style="width:140px">
@@ -333,6 +333,8 @@ export async function openRepair(id) {
           }, 250);
           pq.addEventListener('input', search);
         }
+        m.querySelectorAll('.pay-fix').forEach((sel) => sel.addEventListener('change', act(() =>
+          api.put(`/repairs/${r.id}/payments/${sel.dataset.pid}`, { method: sel.value }))));
         m.querySelectorAll('[data-pay]').forEach((b) => b.addEventListener('click', act(() =>
           api.post(`/repairs/${r.id}/payments`, { amount: $('#pay-amount').value, method: $('#pay-method').value, kind: b.dataset.pay }))));
         $('#add-note').addEventListener('click', act(() => api.post(`/repairs/${r.id}/notes`, { note: $('#note').value })));

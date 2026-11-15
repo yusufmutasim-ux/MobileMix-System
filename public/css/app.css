@@ -2107,3 +2107,4 @@ body {
 :root[data-theme="dark"] .sr-tile.card { background: #000; }
 :root[data-theme="dark"] .ml.card { background: #000; }
 :root[data-theme="dark"] .non-cash { background: rgba(255, 255, 255, .05); }
+.pay-fix { padding: 4px 26px 4px 10px; min-width: 90px; font-size: 12.5px; }

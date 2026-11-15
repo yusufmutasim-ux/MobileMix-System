@@ -196,6 +196,18 @@ const FIXES = [
       }
     },
   },
+  {
+    // R-000006 (iPhone 14 Pro back, 1,400) was paid by Visa, not cash
+    id: '2026-11-r6-visa',
+    run(db) {
+      const r = db.prepare("SELECT id FROM repairs WHERE ticket_no = 'R-000006'").get();
+      if (!r) return;
+      for (const p of db.prepare("SELECT * FROM repair_payments WHERE repair_id = ? AND method = 'cash'").all(r.id)) {
+        adjustClosing(db, p.created_at, -p.amount, 'repairs');
+        db.prepare("UPDATE repair_payments SET method = 'card' WHERE id = ?").run(p.id);
+      }
+    },
+  },
 ];
 
 const round2 = (v) => Math.round(v * 100) / 100;

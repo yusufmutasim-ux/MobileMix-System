@@ -154,3 +154,15 @@ test("a repair's outside cost comes off the drawer, once (not twice from the pro
   await admin.put(`/repairs/${r.id}`, { extra_cost: 0 });
   assert.equal((await admin.get('/drawer')).data.expected, d0);
 });
+
+test('a repair payment can be switched to Visa; the drawer follows', async () => {
+  const admin = client();
+  await admin.post('/auth/login', { username: 'admin', password: 'admin123' });
+  const r = (await admin.post('/repairs', { customer_name: 'دعاء', customer_phone: '01206340607', device: 'iPhone 14 Pro', problem: 'ضهر', deposit: 1400 })).data;
+  const d0 = (await admin.get('/drawer')).data.expected;
+  const pid = r.payments[0].id;
+  const x = await admin.put(`/repairs/${r.id}/payments/${pid}`, { method: 'card' });
+  assert.equal(x.status, 200);
+  assert.equal(x.data.payments[0].method, 'card');
+  assert.equal((await admin.get('/drawer')).data.expected, d0 - 1400);
+});
