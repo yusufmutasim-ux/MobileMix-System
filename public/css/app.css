@@ -2108,3 +2108,13 @@ body {
 :root[data-theme="dark"] .ml.card { background: #000; }
 :root[data-theme="dark"] .non-cash { background: rgba(255, 255, 255, .05); }
 .pay-fix { padding: 4px 26px 4px 10px; min-width: 90px; font-size: 12.5px; }
+
+/* Windows never get wider than the screen: content wraps or scrolls inside instead */
+.modal { min-width: 0; max-width: min(100vw, 560px); }
+.modal.wide { max-width: min(100vw, 880px); }
+.modal-body, .modal-body > * { min-width: 0; }
+.info-grid .v, .info-grid .k { overflow-wrap: anywhere; }
+@media (max-width: 860px) {
+  .modal, .modal.wide { width: 100%; max-width: 100vw; }
+  .info-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
