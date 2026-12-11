@@ -45,8 +45,7 @@ export async function render(el, { actions }) {
 </div>
     </div>`);
   }
-  if (d.today.profit !== undefined) side.push(`<a href="#/reports" class="kpi bg-lavender" style="color:inherit"><div class="label">${icon('trend')} ربح النهارده</div>
-      <div class="value">${n(d.today.profit)} <small>${cur}</small></div>${d.today.net !== undefined ? `<div class="sub">بعد المصاريف ${n(d.today.net)}</div>` : ''}</a>`);
+  // (profit lives in the reports — the home page stays simple)
 
   // 3) Only what needs attention
   const alerts = [
@@ -59,12 +58,9 @@ export async function render(el, { actions }) {
 
   // 4) Four quick actions
   const quick = [
-    can('repairs.create') && modOn('repairs') && `<a href="#/repairs?new=1" class="bg-aqua">${icon('wrench')}استلام صيانة</a>`,
     can('expenses.create') && `<a href="#/expenses?new=1" class="bg-peony">${icon('expense')}مصروف</a>`,
     can('products.edit') && `<a href="#/products?new=1" class="bg-sky">${icon('box')}إضافة منتج</a>`,
-    can('purchases.manage') && modOn('purchases') && `<a href="#/purchases?new=1" class="bg-mint">${icon('truck')}شراء بضاعة</a>`,
-    can('labels.print') && `<a href="#/labels" class="bg-sky">${icon('tag')}ليبلات</a>`,
-    !can('reports.view') && can('sales.create') && `<a href="#/sales" class="bg-lavender">${icon('receipt')}فواتيري</a>`,
+    can('repairs.create') && modOn('repairs') && `<a href="#/repairs?new=1" class="bg-aqua">${icon('wrench')}استلام صيانة</a>`,
   ].filter(Boolean).slice(0, 4).join('');
 
   el.innerHTML = `

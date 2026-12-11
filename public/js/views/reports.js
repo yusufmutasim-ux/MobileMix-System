@@ -15,7 +15,8 @@ export async function render(el, { query, actions }) {
   el.innerHTML = `
     <div class="toolbar">
       <div class="seg" id="tabs">${Object.entries({ finance: 'الملخص', sales: 'المبيعات', inventory: 'المخزن', repairs: 'الصيانة', movements: 'حركة المخزن' })
-        .map(([k, v]) => `<button data-t="${k}" class="${k === tab ? 'on' : ''}">${v}</button>`).join('')}</div>
+        .map(([k, v]) => `<button data-t="${k}" class="${k === tab ? 'on' : ''} ${k !== 'finance' && tab === 'finance' ? 'hidden more-t' : ''}">${v}</button>`).join('')}
+        ${tab === 'finance' ? '<button type="button" id="more-tabs" class="muted">تقارير أكتر ▾</button>' : ''}</div>
       <span style="flex:1"></span>
       <div class="seg" id="range">${Object.entries(RANGE_NAMES).map(([k, v]) => `<button data-r="${k}" class="${k === 'month' ? 'on' : ''}">${v}</button>`).join('')}</div>
       <input class="input num" type="date" id="from" value="${from}"><input class="input num" type="date" id="to" value="${to}">
@@ -25,6 +26,11 @@ export async function render(el, { query, actions }) {
     <div id="out"></div>`;
 
   const $ = (s) => el.querySelector(s);
+  // Simple by default: just the summary; the other reports one tap away
+  el.querySelector('#more-tabs')?.addEventListener('click', (e) => {
+    el.querySelectorAll('#tabs .more-t').forEach((b) => b.classList.remove('hidden'));
+    e.currentTarget.remove();
+  });
 
   async function load() {
     const isInv = tab === 'inventory';
@@ -63,7 +69,7 @@ export async function render(el, { query, actions }) {
 
   $('#tabs').addEventListener('click', (e) => {
     const b = e.target.closest('button');
-    if (!b) return;
+    if (!b || !b.dataset.t) return;
     tab = b.dataset.t;
     $('#tabs').querySelectorAll('button').forEach((x) => x.classList.toggle('on', x === b));
     reload();

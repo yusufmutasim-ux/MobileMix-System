@@ -7,23 +7,23 @@ import { startPrintStation } from './print.js';
 import { initOffline, isOffline, outbox, sync, dropQueued, retryQueued, cacheClear } from './offline.js';
 
 const NAV = [
+  // The everyday work: always in view
   { path: '/', title: 'الرئيسية', icon: 'home', view: 'dashboard' },
   { path: '/pos', title: 'نقطة البيع', short: 'البيع', icon: 'cart', view: 'pos', perm: 'sales.create' },
   { path: '/sales', title: 'الفواتير', icon: 'receipt', view: 'sales', perm: 'sales.create' },
   { path: '/repairs', title: 'الصيانة', icon: 'wrench', view: 'repairs', perm: 'repairs.view', mod: 'repairs' },
-  { path: '/customers', title: 'العملاء', icon: 'user', view: 'customers', perm: 'customers.view', mod: 'customers' },
-  { path: '/orders', title: 'طلبات الموقع', short: 'الطلبات', icon: 'globe', view: 'orders', perm: 'orders.manage', mod: 'orders' },
-  { sep: 'المخزن' },
   { path: '/products', title: 'المنتجات', icon: 'box', view: 'products', perm: 'products.view' },
-  { path: '/purchases', title: 'المشتريات والموردين', short: 'المشتريات', icon: 'truck', view: 'purchases', perm: 'purchases.manage', mod: 'purchases' },
-  { path: '/stocktake', title: 'الجرد', icon: 'clipboard', view: 'stocktake', perm: 'stocktake', mod: 'stocktake' },
-  { path: '/labels', title: 'ليبلات الأسعار', icon: 'tag', view: 'labels', perm: 'labels.print' },
-  { sep: 'الحسابات' },
   { path: '/drawer', title: 'الدرج (الخزنة)', short: 'الدرج', icon: 'drawer', view: 'drawer', perm: 'drawer.close' },
   { path: '/expenses', title: 'المصروفات', icon: 'expense', view: 'expenses', perm: 'expenses.create' },
-  { path: '/payroll', title: 'المرتبات', icon: 'coins', view: 'payroll', perm: 'payroll' },
-  { sep: 'الإدارة' },
   { path: '/reports', title: 'التقارير', icon: 'chart', view: 'reports', perm: 'reports.view' },
+  // Everything else, under one "more" menu
+  { sep: 'المزيد' },
+  { path: '/labels', title: 'ليبلات الأسعار', icon: 'tag', view: 'labels', perm: 'labels.print' },
+  { path: '/purchases', title: 'المشتريات والموردين', short: 'المشتريات', icon: 'truck', view: 'purchases', perm: 'purchases.manage', mod: 'purchases' },
+  { path: '/customers', title: 'العملاء', icon: 'user', view: 'customers', perm: 'customers.view', mod: 'customers' },
+  { path: '/orders', title: 'طلبات الموقع', short: 'الطلبات', icon: 'globe', view: 'orders', perm: 'orders.manage', mod: 'orders' },
+  { path: '/stocktake', title: 'الجرد', icon: 'clipboard', view: 'stocktake', perm: 'stocktake', mod: 'stocktake' },
+  { path: '/payroll', title: 'المرتبات', icon: 'coins', view: 'payroll', perm: 'payroll' },
   { path: '/attendance', title: 'الحضور والانصراف', short: 'الحضور', icon: 'clock', view: 'attendance', perm: 'attendance.view' },
   { path: '/users', title: 'الموظفين', icon: 'users', view: 'users', perm: 'users.manage' },
   { path: '/settings', title: 'الإعدادات', icon: 'settings', view: 'settings' },
@@ -355,7 +355,7 @@ function topNav(visible, u) {
       ${groups[0].items.map(link).join('')}
       ${groups.slice(1).filter((g) => g.items.length).map((g) => `
         <div class="dd">
-          <button type="button" class="dd-btn">${icon(g.items[0].icon)}<span>${g.title}</span><svg class="chev" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2"><path d="m6 9 6 6 6-6"/></svg></button>
+          <button type="button" class="dd-btn">${icon(g.title === 'المزيد' ? 'menu' : g.items[0].icon)}<span>${g.title}</span><svg class="chev" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2"><path d="m6 9 6 6 6-6"/></svg></button>
           <div class="dd-menu">${g.items.map((n) => `<a href="#${n.path}">${icon(n.icon)}<span>${n.title}</span></a>`).join('')}</div>
         </div>`).join('')}
     </div>
@@ -400,7 +400,7 @@ async function lockedOut() {
 
 /** The 4 most-used screens this person can open, for the phone's bottom bar. */
 function tabs() {
-  const order = ['/', '/pos', '/repairs', '/sales', '/products', '/reports'];
+  const order = ['/', '/pos', '/sales', '/repairs', '/drawer', '/reports'];
   return order.map((p) => NAV.find((n) => n.path === p && (!n.perm || can(n.perm)) && (!n.mod || modOn(n.mod)))).filter(Boolean).slice(0, 4);
 }
 
