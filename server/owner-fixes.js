@@ -236,6 +236,25 @@ const FIXES = [
       pay.run(sup.id, 8300, 'من يوسف — صاحب المحل', adminId, 'owner');
     },
   },
+  {
+    // The supplier was renamed, so the 13,000 wasn't recorded: find them by the three credit invoices.
+    // Payments are spread over the invoices, oldest first, so each one shows what's left on it.
+    id: '2026-12-supplier-paid-13000-b',
+    run(db, adminId) {
+      const { payToSupplier } = require('./routes/purchases');
+      const inv = db.prepare("SELECT supplier_id FROM purchases WHERE notes LIKE 'فاتورة 1 من 3 — بضاعة بالآجل%'").get();
+      if (!inv || !inv.supplier_id) return;
+      const sid = inv.supplier_id;
+      // Payments recorded on the supplier without an invoice: spread them over the invoices
+      for (const p of db.prepare('SELECT * FROM supplier_payments WHERE supplier_id = ? AND purchase_id IS NULL').all(sid)) {
+        db.prepare('DELETE FROM supplier_payments WHERE id = ?').run(p.id);
+        payToSupplier(db, sid, p.amount, { fromDrawer: p.from_drawer, source: p.source, note: p.note, userId: p.user_id });
+      }
+      const has = (src, amt) => db.prepare('SELECT COALESCE(SUM(amount), 0) AS t FROM supplier_payments WHERE supplier_id = ? AND source = ?').get(sid, src).t >= amt - 0.004;
+      if (!has('month', 4700)) payToSupplier(db, sid, 4700, { fromDrawer: 0, source: 'month', note: 'من فلوس الشهر', userId: adminId });
+      if (!has('owner', 8300)) payToSupplier(db, sid, 8300, { fromDrawer: 0, source: 'owner', note: 'من يوسف — صاحب المحل', userId: adminId });
+    },
+  },
 ];
 
 const round2 = (v) => Math.round(v * 100) / 100;

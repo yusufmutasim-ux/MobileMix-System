@@ -9,6 +9,24 @@ const BALANCE = `(COALESCE((SELECT SUM(total) FROM purchases WHERE supplier_id =
                  - COALESCE((SELECT SUM(amount) FROM supplier_payments WHERE supplier_id = s.id), 0))`;
 
 /** Suppliers, purchase invoices (stock in with cost) and what we owe each supplier. */
+/**
+ * Pay a supplier: the money goes to their unpaid invoices, oldest first (so each invoice shows what's left on
+ * it); anything beyond them is kept on the supplier as a payment in advance.
+ */
+function payToSupplier(db, supplierId, amount, { fromDrawer = 1, source = null, note = null, userId = null } = {}) {
+  const ins = db.prepare('INSERT INTO supplier_payments (supplier_id, purchase_id, amount, from_drawer, note, user_id, source) VALUES (?, ?, ?, ?, ?, ?, ?)');
+  let left = Math.round(amount * 100) / 100;
+  const open = db.prepare(`SELECT p.id, p.purchase_no, p.total - COALESCE((SELECT SUM(amount) FROM supplier_payments WHERE purchase_id = p.id), 0) AS due
+      FROM purchases p WHERE p.supplier_id = ? ORDER BY p.created_at, p.id`).all(supplierId).filter((p) => p.due > 0.004);
+  for (const p of open) {
+    if (left <= 0.004) break;
+    const part = Math.round(Math.min(left, p.due) * 100) / 100;
+    ins.run(supplierId, p.id, part, fromDrawer, note || `دفعة على فاتورة ${p.purchase_no}`, userId, source);
+    left = Math.round((left - part) * 100) / 100;
+  }
+  if (left > 0.004) ins.run(supplierId, null, left, fromDrawer, note || 'دفعة مقدمة', userId, source);
+}
+
 module.exports = function purchaseRoutes(api, db) {
   const perm = requirePerm('purchases.manage');
 
@@ -62,8 +80,7 @@ module.exports = function purchaseRoutes(api, db) {
     // Where the money came from: the drawer, the month's money, or the owner's own pocket
     const source = ['drawer', 'month', 'owner'].includes(b.source) ? b.source : null;
     const fromDrawer = source ? (source === 'drawer' ? 1 : 0) : (b.from_drawer === false || b.from_drawer === 0 || b.from_drawer === '0' ? 0 : 1);
-    db.prepare('INSERT INTO supplier_payments (supplier_id, amount, from_drawer, note, user_id, source) VALUES (?, ?, ?, ?, ?, ?)')
-      .run(s.id, amount, fromDrawer, str(b.note, 'الملاحظة', { optional: true, max: 200 }), req.user.id, fromDrawer ? null : (source || 'month'));
+    payToSupplier(db, s.id, amount, { fromDrawer, source: fromDrawer ? null : (source || 'month'), note: str(b.note, 'الملاحظة', { optional: true, max: 200 }), userId: req.user.id });
     audit(db, req.user.id, 'supplier.payment', { supplier: s.name, amount, from_drawer: fromDrawer });
     res.status(201).json({ ok: true, balance: round2(s.balance - amount) });
   });
@@ -154,3 +171,4 @@ module.exports = function purchaseRoutes(api, db) {
     return p;
   }
 };
+module.exports.payToSupplier = payToSupplier;
