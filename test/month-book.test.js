@@ -40,8 +40,12 @@ test('supplier on credit: three unpaid invoices, 24,620 owed', async () => {
   const list = await (await fetch(base + '/suppliers', { headers: { cookie } })).json();
   const s = (list.rows || list.suppliers || list).find((x) => x.name === 'المورد');
   assert.ok(s);
-  assert.equal(s.balance, 24620);
+  assert.equal(s.balance, 24620 - 13000);
   assert.ok(!String(db.prepare("SELECT value FROM settings WHERE key = 'hidden_modules'").get().value).includes('purchases'));
-  // Not paid: the drawer doesn't move
-  assert.equal(db.prepare('SELECT COUNT(*) AS n FROM supplier_payments WHERE supplier_id = ?').get(s.id).n, 0);
+  // Paid 4,700 from the month's money (comes off what's left) and 8,300 from the owner (doesn't); none from the drawer
+  const pays = db.prepare('SELECT amount, from_drawer, source FROM supplier_payments WHERE supplier_id = ? ORDER BY id').all(s.id).map((x) => ({ ...x }));
+  assert.deepEqual(pays, [{ amount: 4700, from_drawer: 0, source: 'month' }, { amount: 8300, from_drawer: 0, source: 'owner' }]);
+  const { today } = require('../server/util');
+  const r = await (await fetch(base + `/reports/finance?from=${today()}&to=${today()}`, { headers: { cookie } })).json();
+  assert.equal(r.money_left.supplier_out, 4700);
 });

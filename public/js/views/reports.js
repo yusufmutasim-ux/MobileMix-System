@@ -267,7 +267,7 @@ function simpleReport(d, from, to) {
       <div class="card-head"><h2>${icon('wallet')} الفلوس اللي معاك</h2><span class="muted small">كل مصروف بيتخصم من المكان اللي اتدفع منه</span></div>
       <div class="ml-grid">
         <div class="ml total"><span>الباقي معاك كله</span><b>${n(d.money_left.total)} <small>${cur}</small></b>
-          <small>كاش ${n(d.money_left.cash_in)} + فيزا ${n(d.money_left.card_in)} − مصاريف ${n(d.money_left.spent)}</small></div>
+          <small>كاش ${n(d.money_left.cash_in)} + فيزا ${n(d.money_left.card_in)} − مصاريف ${n(d.money_left.spent - (d.money_left.supplier_out || 0))}${d.money_left.supplier_out ? ` − اتدفع للموردين ${n(d.money_left.supplier_out)}` : ''}</small></div>
         <div class="ml cash"><span>كاش باقي</span><b>${n(d.money_left.cash)} <small>${cur}</small></b>
           <small>${d.money_left.from_cash ? `اتصرف من الكاش ${n(d.money_left.from_cash)}` : 'مااتصرفش من الكاش حاجة'}</small></div>
         <div class="ml card"><span>فيزا باقي</span><b>${n(d.money_left.card)} <small>${cur}</small></b>

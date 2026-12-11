@@ -264,8 +264,11 @@ module.exports = function reportRoutes(api, db) {
     const outside = Object.fromEntries(db.prepare(`SELECT paid_with AS w, SUM(amount) AS t FROM expenses WHERE from_drawer = 0 AND bday(created_at) BETWEEN ? AND ? GROUP BY paid_with`)
       .all(from, to).map((r) => [r.w || 'cash', round2(r.t)]));
     const sumDays = (k) => round2(simpleDays.reduce((a, x) => a + (x[k] || 0), 0));
+    // Paid to suppliers from the month's money (not the drawer, not the owner's pocket)
+    const supMonth = round2(db.prepare("SELECT COALESCE(SUM(amount), 0) AS t FROM supplier_payments WHERE from_drawer = 0 AND COALESCE(source, 'month') = 'month' AND bday(created_at) BETWEEN ? AND ?").get(from, to).t);
     const moneyLeft = {
-      cash_in: sumDays('cash_net'), cash_out: outside.cash || 0,
+      supplier_out: supMonth,
+      cash_in: sumDays('cash_net'), cash_out: round2((outside.cash || 0) + supMonth),
       card_in: sumDays('card'), card_out: outside.card || 0,
       instapay_in: round2(sumDays('instapay') + sumDays('wallet')), instapay_out: outside.instapay || 0,
     };

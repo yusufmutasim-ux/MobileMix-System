@@ -651,7 +651,9 @@ function addMissingColumns(db) {
     returns: ['cash_out REAL'],
     // Paid outside the drawer: from the month's cash, or from the card (Visa) money
     expenses: ["paid_with TEXT NOT NULL DEFAULT 'cash'", 'repair_id INTEGER'],     // repair_id: a repair's outside cost paid from the drawer
-    day_book: ['card REAL NOT NULL DEFAULT 0'],                       // cash handed back (old rows: the whole amount)
+    day_book: ['card REAL NOT NULL DEFAULT 0'],
+    // Not from the drawer: 'month' = the month's money, 'owner' = the owner's own pocket
+    supplier_payments: ['source TEXT'],                       // cash handed back (old rows: the whole amount)
     // Sales made with no internet: the device's own id for the sale (so it's never saved twice) and when it really happened
     sales: ['client_ref TEXT', 'offline_at TEXT'],
     categories: ['image TEXT'],

@@ -120,8 +120,8 @@ async function openSupplier(id, onChange) {
       <div class="table-wrap"><table class="table"><thead><tr><th>الفاتورة</th><th>التاريخ</th><th>الإجمالي</th><th class="end">المدفوع معاها</th></tr></thead>
         <tbody>${s.purchases.length ? s.purchases.map((p) => `<tr><td class="num">${esc(p.purchase_no)}</td><td class="small">${fmtDate(p.created_at)}</td><td>${money(p.total)}</td><td class="end">${money(p.paid)}</td></tr>`).join('') : emptyRow(4)}</tbody></table></div>
       <h4 style="margin:16px 0 8px">الدفعات</h4>
-      <div class="table-wrap"><table class="table"><thead><tr><th>التاريخ</th><th>ملاحظة</th><th>من الدرج</th><th class="end">المبلغ</th></tr></thead>
-        <tbody>${s.payments.length ? s.payments.map((p) => `<tr><td class="small">${fmtDate(p.created_at)}</td><td class="small">${esc(p.note || '')}</td><td>${p.from_drawer ? 'أيوه' : 'لأ'}</td><td class="end">${money(p.amount)}</td></tr>`).join('') : emptyRow(4)}</tbody></table></div>`,
+      <div class="table-wrap"><table class="table"><thead><tr><th>التاريخ</th><th>ملاحظة</th><th>اتدفع منين</th><th class="end">المبلغ</th></tr></thead>
+        <tbody>${s.payments.length ? s.payments.map((p) => `<tr><td class="small">${fmtDate(p.created_at)}</td><td class="small">${esc(p.note || '')}</td><td>${p.from_drawer ? 'الدرج' : p.source === 'owner' ? 'صاحب المحل' : 'فلوس الشهر'}</td><td class="end">${money(p.amount)}</td></tr>`).join('') : emptyRow(4)}</tbody></table></div>`,
     foot: `<button class="btn btn-outline" data-edit>${icon('edit')} تعديل</button><span style="flex:1"></span>
       ${s.balance > 0.004 ? `<button class="btn btn-primary" data-pay>${icon('wallet')} دفع للمورد</button>` : ''}`,
     onMount: (m, close) => {
@@ -138,11 +138,12 @@ function supplierPay(s) {
     body: `<div class="form-grid">
       <label class="field"><span>المبلغ *</span><input class="input input-lg num" type="number" min="0" step="any" id="amount" value="${s.balance}" autofocus></label>
       <label class="field"><span>ملاحظة</span><input class="input" id="note"></label>
-      <label class="check full"><input type="checkbox" id="drawer" checked> اتدفع كاش من الدرج</label>
+      <label class="field full"><span>اتدفع منين؟</span><select class="input" id="source">
+        <option value="drawer">من الدرج</option><option value="month">من فلوس الشهر</option><option value="owner">من جيب صاحب المحل</option></select></label>
     </div>`,
     foot: `<button class="btn btn-outline" data-close>إلغاء</button><button class="btn btn-primary" data-ok>${icon('check')} حفظ</button>`,
     onMount: (m, close) => m.querySelector('[data-ok]').addEventListener('click', (e) => busy(e.currentTarget, async () => {
-      await api.post(`/suppliers/${s.id}/payments`, { amount: m.querySelector('#amount').value, note: m.querySelector('#note').value, from_drawer: m.querySelector('#drawer').checked });
+      await api.post(`/suppliers/${s.id}/payments`, { amount: m.querySelector('#amount').value, note: m.querySelector('#note').value, source: m.querySelector('#source').value });
       toast('اتسجل الدفع', 'ok');
       close(true);
     })),

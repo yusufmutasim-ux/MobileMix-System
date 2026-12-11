@@ -225,6 +225,17 @@ const FIXES = [
       db.prepare("INSERT INTO settings (key, value) VALUES ('hidden_modules', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value").run(hidden);
     },
   },
+  {
+    // 13,000 paid to the supplier today: 4,700 from the month's money, 8,300 from Yusuf (the owner) himself
+    id: '2026-12-supplier-paid-13000',
+    run(db, adminId) {
+      const sup = db.prepare("SELECT id FROM suppliers WHERE name = 'المورد'").get();
+      if (!sup) return;
+      const pay = db.prepare('INSERT INTO supplier_payments (supplier_id, amount, from_drawer, note, user_id, source) VALUES (?, ?, 0, ?, ?, ?)');
+      pay.run(sup.id, 4700, 'من فلوس الشهر', adminId, 'month');
+      pay.run(sup.id, 8300, 'من يوسف — صاحب المحل', adminId, 'owner');
+    },
+  },
 ];
 
 const round2 = (v) => Math.round(v * 100) / 100;
