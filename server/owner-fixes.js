@@ -208,6 +208,23 @@ const FIXES = [
       }
     },
   },
+  {
+    // Goods bought on credit from a supplier: three invoices, nothing paid yet (the supplier's account shows
+    // 24,620 owed). Purchases are shown again so the account and paying it off are reachable.
+    id: '2026-12-supplier-credit-3',
+    run(db, adminId) {
+      let sup = db.prepare("SELECT id FROM suppliers WHERE name = 'المورد'").get();
+      if (!sup) sup = { id: Number(db.prepare("INSERT INTO suppliers (name, notes) VALUES ('المورد', 'غيّر الاسم والتليفون من صفحة الموردين')").run().lastInsertRowid) };
+      for (const [i, total] of [[1, 6025], [2, 7745], [3, 10850]]) {
+        const id = Number(db.prepare('INSERT INTO purchases (supplier_id, user_id, total, notes) VALUES (?, ?, ?, ?)')
+          .run(sup.id, adminId, total, `فاتورة ${i} من 3 — بضاعة بالآجل، لسه ماتدفعش`).lastInsertRowid);
+        db.prepare('UPDATE purchases SET purchase_no = ? WHERE id = ?').run(`P-${String(id).padStart(6, '0')}`, id);
+      }
+      const hidden = String(db.prepare("SELECT value FROM settings WHERE key = 'hidden_modules'").get()?.value || '')
+        .split(',').map((x) => x.trim()).filter((x) => x && x !== 'purchases').join(',');
+      db.prepare("INSERT INTO settings (key, value) VALUES ('hidden_modules', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value").run(hidden);
+    },
+  },
 ];
 
 const round2 = (v) => Math.round(v * 100) / 100;

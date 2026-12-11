@@ -33,3 +33,15 @@ test('final sheet: 16,750 in (850 on the Visa machine); out 300 + 13,500 + 1,100
   assert.equal(r.simple_days.find((d) => d.day === '2026-11-08').expenses, 15500);
   assert.equal(db.prepare("SELECT COUNT(*) AS n FROM expenses WHERE amount = 600").get().n, 1);
 });
+
+test('supplier on credit: three unpaid invoices, 24,620 owed', async () => {
+  const res = await fetch(base + '/auth/login', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ username: 'admin', password: 'admin123' }) });
+  const cookie = res.headers.get('set-cookie').split(';')[0];
+  const list = await (await fetch(base + '/suppliers', { headers: { cookie } })).json();
+  const s = (list.rows || list.suppliers || list).find((x) => x.name === 'المورد');
+  assert.ok(s);
+  assert.equal(s.balance, 24620);
+  assert.ok(!String(db.prepare("SELECT value FROM settings WHERE key = 'hidden_modules'").get().value).includes('purchases'));
+  // Not paid: the drawer doesn't move
+  assert.equal(db.prepare('SELECT COUNT(*) AS n FROM supplier_payments WHERE supplier_id = ?').get(s.id).n, 0);
+});
