@@ -71,3 +71,14 @@ test('supplier renamed: the 13,000 still lands, spread over the invoices oldest 
   FIXES.find((f) => f.id === '2026-12-supplier-paid-13000-b').run(d, 1);
   assert.equal(d.prepare('SELECT SUM(amount) AS t FROM supplier_payments').get().t, 13000);
 });
+
+test('December 1–11 from the sheet: 18,910 in, 3,200 Visa on the machine → 410 cash + 3,200 Visa left', async () => {
+  const res = await fetch(base + '/auth/login', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ username: 'admin', password: 'admin123' }) });
+  const cookie = res.headers.get('set-cookie').split(';')[0];
+  const r = await (await fetch(base + '/reports/finance?from=2026-12-01&to=2026-12-11', { headers: { cookie } })).json();
+  const sum = (k) => r.simple_days.reduce((a, d) => a + d[k], 0);
+  assert.equal(sum('sales'), 18910);
+  assert.equal(sum('card'), 3200);
+  assert.equal(r.money_left.card, 3200);
+  assert.equal(r.money_left.cash, 410);
+});

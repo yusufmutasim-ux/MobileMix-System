@@ -255,6 +255,31 @@ const FIXES = [
       if (!has('owner', 8300)) payToSupplier(db, sid, 8300, { fromDrawer: 0, source: 'owner', note: 'من يوسف — صاحب المحل', userId: adminId });
     },
   },
+  {
+    // December 1–11 from the owner's sheet (after he started the system over): 18,910 in, 3,200 of it still on the
+    // Visa machine; paid from it: November salaries (Ibrahim 2,000, Mohamed Hussein 3,600), rent 5,000, goods 4,700
+    // (the 4,700 paid to the supplier from the month's money — not entered twice) → 410 cash + 3,200 Visa left.
+    id: '2026-12-sheet-1-11',
+    run(db, adminId) {
+      const days = { '2026-12-01': 1900, '2026-12-02': 500, '2026-12-03': 600, '2026-12-04': 3500, '2026-12-05': 3425, '2026-12-06': 2000,
+        '2026-12-07': 2750, '2026-12-08': 2000, '2026-12-09': 1010, '2026-12-10': 325, '2026-12-11': 900 };
+      // The Visa money on the machine, put on the latest days (the sheet doesn't say which)
+      let visa = 3200;
+      const card = {};
+      for (const d of Object.keys(days).sort().reverse()) { const c = Math.min(visa, days[d]); card[d] = c; visa -= c; }
+      const put = db.prepare("INSERT INTO day_book (day, total, card, note) VALUES (?, ?, ?, 'من الدفتر') ON CONFLICT(day) DO UPDATE SET total = excluded.total, card = excluded.card");
+      for (const [d, t] of Object.entries(days)) put.run(d, t, card[d] || 0);
+      const at = '2026-12-11 12:00:00';
+      const emp = (name) => db.prepare("SELECT id FROM users WHERE REPLACE(full_name, 'إ', 'ا') LIKE ?").get(`%${name}%`)?.id ?? null;
+      const add = db.prepare(`INSERT INTO expenses (category, amount, from_drawer, paid_with, note, employee_id, user_id, period, created_at)
+                              VALUES (?, ?, 0, 'cash', ?, ?, ?, ?, ?)`);
+      add.run('مرتبات', 2000, 'ابراهيم — قبض شهر 11', emp('ابراهيم'), adminId, '2026-11', at);
+      add.run('مرتبات', 3600, 'محمد حسين — قبض شهر 11', emp('محمد حسين'), adminId, '2026-11', at);
+      add.run('إيجار', 5000, 'تكملة إيجار', null, adminId, '2026-12', at);
+      const supPaid = db.prepare("SELECT COALESCE(SUM(amount), 0) AS t FROM supplier_payments WHERE from_drawer = 0 AND COALESCE(source, 'month') = 'month' AND bday(created_at) BETWEEN '2026-12-01' AND '2026-12-11'").get().t;
+      if (supPaid < 4700 - 0.004) add.run('بضاعة', 4700, 'بضاعة', null, adminId, '2026-12', at);
+    },
+  },
 ];
 
 const round2 = (v) => Math.round(v * 100) / 100;
