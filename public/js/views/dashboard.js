@@ -132,8 +132,7 @@ export async function render(el, { actions }) {
     bn.querySelector('[data-i=go]').addEventListener('click', () => import('../app.js').then((m) => m.installApp()));
     bn.querySelector('[data-i=later]').addEventListener('click', () => { try { localStorage.setItem('mm_install_later', String(Date.now() + 7 * 864e5)); } catch { /* ignore */ } bn.remove(); });
   };
-  document.addEventListener('mm:installable', offer, { once: true });
-  if (window.matchMedia && !matchMedia('(display-mode: standalone)').matches && navigator.standalone !== true) setTimeout(offer, 300);
+  // The install offer lives in the account menu ("ثبّت كأبلكيشن"): the home page stays clean
   return () => document.removeEventListener('mm:shift', onShift);
 }
 
